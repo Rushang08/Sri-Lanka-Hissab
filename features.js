@@ -75,3 +75,37 @@ function splitCostGroup(group,m){return `<details class="cost-group" data-cost-g
 function dayPooledNote(day){const entries=data.pooled.filter(e=>e.day===day.day);return entries.length?`<div class="pool-note">Personal pooled use: <strong>${money(entries.reduce((s,e)=>s+e.amount,0))}</strong><br>${entries.reduce((s,e)=>s+e.lkr,0).toLocaleString('en-IN')} LKR · ${esc([...new Set(entries.flatMap(e=>e.beneficiaries))].join(', '))}<br>Already included in cash costs.</div><button class="text-button" data-day="${day.day}">View recorded entries ${ico('arrow')}</button>`:'';}
 
 function poolConversionNote(){const b=data.poolConversionBasis;return b?`LKR ${b.lkr.toLocaleString('en-IN')} = ${money(b.inr)} · user-provided conversion`:`₹${data.rate} per LKR`;}
+
+function villaCreditProof(m){
+ const villa=data.general.find(e=>e.id==='S03');
+ if(!villa||![villa.paidBy,'Divya'].includes(m.name))return '';
+ const payer=data.members.find(p=>p.name===villa.paidBy);
+ const ownShare=villa.amount/villa.beneficiaries.length;
+ const recovery=villa.amount-ownShare;
+ if(m.name!==payer.name)return `<section class="panel secondary"><h3 class="explain-title">Pranav paid for this. Why is it in my expenses?</h3><p class="explain-sub">Your ${money(ownShare)} Mirissa villa share is part of your trip cost. The full ${money(villa.amount)} payment is credited to Pranav in his account.</p><p class="pool-note">“Paid by Pranav” identifies who paid the original bill. This entry is included in your final group balance; it is not an additional payment request to Pranav.</p><button class="text-button" data-person="${esc(payer.name)}">See where Pranav’s villa credit went ${ico('arrow')}</button></section>`;
+ const otherPayments=data.general.filter(e=>e.paidBy===payer.name&&e.id!==villa.id);
+ const otherPaid=otherPayments.reduce((sum,e)=>sum+e.amount,0);
+ const sharedCard=data.scapia.filter(e=>e.settlement==='Group').reduce((sum,e)=>sum+(e.shares[payer.name]||0),0);
+ const otherCosts=[
+  ['Other general bills',payer.generalShare-ownShare,'Your general share, excluding this villa'],
+  ['Kandy room',payer.kandy,'Your room allocation'],
+  ['Shared Scapia purchases',sharedCard,'Personal purchases repaid separately are excluded'],
+  ['Return-home cabs',payer.homeShare,'Your share of both cabs'],
+  ['Extra cash exchange',payer.extraCashShare,'Your share of additional personal funds used for the group'],
+  ['PickMe cabs',payer.pickmeShare,'Your share of PickMe bills'],
+  ['Shared cash payment',payer.cashExpenseShare,'Your share of the cash payment'],
+  ['Very personal expenses',payer.personalShare,'Only your named personal bills'],
+  ['Pooled-cash adjustment',-payer.poolNet,'Personal usage minus equal contributor credit']
+ ];
+ const otherCost=otherCosts.reduce((sum,[,amount])=>sum+amount,0);
+ const netOther=otherPaid-otherCost;
+ const finalBalance=recovery+netOther;
+ return `<section class="panel secondary"><h3 class="explain-title">Where did my villa payment go?</h3><p class="explain-sub">Pranav’s Mirissa villa payment is already credited here. Follow it from the original bill to the final group balance.</p>
+ <div class="line-items">${line('1. You paid the whole villa bill',villa.amount,'Full payment credited to Pranav')}${line('Less: your own villa share',-ownShare,`${villa.beneficiaries.length} people share ${money(villa.amount)} equally`)}${line('Your credit for the other ${villa.beneficiaries.length-1} people',recovery,'Includes Divya’s villa share. This is already in your account.','total')}</div>
+ <details class="bill-disclosure"><summary>Whose shares make up this credit?</summary><div>${villa.beneficiaries.filter(name=>name!==payer.name).map(name=>line(`${esc(name)}’s villa share`,ownShare)).join('')}</div></details>
+ <div class="line-items">${line('2. Your other group payments',otherPaid,otherPayments.map(e=>`${e.description}: ${money(e.amount)}`).join(' · '))}${line('Less: your other shared costs',-otherCost,'Itemised below; excludes your villa share')}${line('Net cost of the rest of your trip',netOther,'Your other costs after allowing for your other payments','total')}</div>
+ <details class="bill-disclosure"><summary>See the other shared costs <span>${money(otherCost)}</span></summary><div>${otherCosts.filter(([,amount])=>amount!==0).map(([label,amount,note])=>line(label,amount,note)).join('')}${line('Total other shared costs',otherCost,'','total')}</div></details>
+ <div class="line-items">${line('3. Villa credit for the other ${villa.beneficiaries.length-1} people',recovery)}${line('Adjusted against the rest of your trip',netOther)}${line(finalBalance>=0?'Still to receive from the group':'Still to pay the group',Math.abs(finalBalance),'Matches your final group balance. Separate personal debts are excluded.','total')}</div>
+ <p class="pool-note">Your other net trip costs are ${money(Math.abs(netOther))}. After applying your ${money(recovery)} villa credit, your final group balance is ${money(Math.abs(finalBalance))} ${finalBalance>=0?'to receive':'to pay'}. This is an adjustment in the ledger, not a record of cash repaid to you. Flight and starting cash credits cancel their matching costs; separate personal repayments stay outside this calculation.</p>
+ <p class="pool-note">Settling with Divya together? Combine your final group balances. Her villa share is already included in your credit above, so use the final balances rather than subtracting that bill separately.</p></section>`;
+}
